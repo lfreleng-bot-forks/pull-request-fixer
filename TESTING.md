@@ -48,6 +48,63 @@ uv run bash scripts/integration-test.sh
 This script checks the installed command's help, version and argument
 validation. It runs offline; see [scripts/README.md](scripts/README.md).
 
+### Fuzz harnesses
+
+`tests/fuzz/` holds [Atheris](https://github.com/google/atheris) harnesses
+for code that parses strings from outside the tool:
+
+| Harness                  | Code under test                                 |
+| ------------------------ | ----------------------------------------------- |
+| `fuzz_pr_url.py`         | `parse_target`, `extract_pr_info_from_url`      |
+| `fuzz_sanitize.py`       | `PRFileFixer._sanitize_message` token redaction |
+| `fuzz_commit_message.py` | `parse_commit_message` trailer removal          |
+
+Each module docstring states the contract it checks. The seeds live in
+each harness as literals, and `tests/test_fuzz_harnesses.py` replays them
+in the unit suite without Atheris. Atheris is no project dependency, and
+it supports fewer platforms and Python versions than the project does.
+The organization-wide job fuzzes on Linux x86-64 with CPython 3.13, so to
+fuzz by hand, set up the same on such a host, install Atheris into the
+environment and run a harness from the repository root:
+
+```bash
+uv sync --python 3.13
+uv pip install atheris
+uv run python tests/fuzz/fuzz_pr_url.py -max_total_time=60
+```
+
+The harness copies its seeds to a temporary directory. A helper process
+in a session of its own removes it, with any inputs libFuzzer kept
+there, once the harness exits, even when killed. Fuzzing runs in the
+harness's own process, so signals and a kill of its process group, as a
+job's timeout sends, reach it and any workers as with any libFuzzer
+binary. To keep the
+inputs libFuzzer finds, create a corpus directory and name it after the
+options; the harness leaves it in place. libFuzzer refuses a directory
+that does not exist:
+
+```bash
+mkdir -p corpus
+uv run python tests/fuzz/fuzz_pr_url.py -max_total_time=60 corpus/
+```
+
+libFuzzer's `-merge=1`, `-fork` and `-jobs` start their workers
+through the shell; the harness gives them a command that runs it under
+the same Python, so the file needs no executable bit. libFuzzer passes
+the options and paths to the shell unquoted, so with these options the
+harness refuses a path holding a space or other shell character.
+
+Pass files instead to run each one once, whole; the harness drops
+`-runs`, `-jobs`, `-workers`, `-atheris_runs` and `-max_len` then, and
+keeps options such as `-timeout`. It refuses `-help`, `-minimize_crash`,
+`-cleanse_crash` and `-minimize_crash_internal_step`, which would run no
+replay, and a file named beside a directory or a missing path, which
+libFuzzer would fuzz with instead of replaying. In either mode it
+refuses `-ignore_remaining_args`, after which libFuzzer would read
+neither the named files nor the seeds. An organization-wide job runs
+the harnesses daily and reports to code scanning under the tool name
+`fuzz`.
+
 ### Linting
 
 ```bash
