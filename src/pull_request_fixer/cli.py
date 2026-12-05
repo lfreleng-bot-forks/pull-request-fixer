@@ -1510,12 +1510,13 @@ def parse_commit_message(message: str) -> tuple[str, str]:
     # First line is the subject
     subject = lines[0].strip()
 
-    # Rest is body (skip empty line after subject if present)
-    body_lines = lines[1:]
-
-    # Skip leading empty lines
-    while body_lines and not body_lines[0].strip():
-        body_lines.pop(0)
+    # Rest is body, from its first non-empty line. Find that line in one
+    # pass and slice once; popping each empty line from the front is
+    # quadratic in their number.
+    first = 1
+    while first < len(lines) and not lines[first].strip():
+        first += 1
+    body_lines = lines[first:]
 
     # Remove trailers from the end
     # Common trailer patterns

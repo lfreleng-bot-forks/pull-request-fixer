@@ -75,6 +75,8 @@ SEEDS: tuple[bytes, ...] = (
     b"S\n\n\xe2\x80\xa8\xc2\x85Body\xe2\x80\xa8\n\x1c",
     b"S\xed\xa0\x80\n\nBody\xff\n",
     b"S\n\n" + b"Body line\nBug: 1\n" * 300 + b"Tested-by: t\n",
+    # A million blank lines before the body took over 10 s to skip.
+    b"S\n" + b"\n" * 1_000_000 + b"Body\n",
 )
 
 

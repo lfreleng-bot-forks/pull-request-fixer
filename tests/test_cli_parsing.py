@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import io
 import sys
+import time
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
@@ -18,6 +19,7 @@ import typer
 
 from pull_request_fixer.cli import (
     extract_pr_info_from_url,
+    parse_commit_message,
     parse_target,
     process_single_pr,
 )
@@ -176,3 +178,15 @@ def test_file_fix_overlong_number_reports_invalid_url(
     send.assert_not_awaited()
     printed = " ".join(str(call) for call in console.print.call_args_list)
     assert f"Invalid PR URL format: {url}" in printed
+
+
+def test_parse_commit_message_skips_blank_lines_linearly() -> None:
+    """A long run of blank lines before the body is skipped quickly.
+
+    Skipping a million of them one pop at a time took about a minute;
+    the fuzz harnesses allow 10 seconds per input.
+    """
+    message = "S\n" + "\n" * 1_000_000 + "Body\n"
+    started = time.perf_counter()
+    assert parse_commit_message(message) == ("S", "Body")
+    assert time.perf_counter() - started < 5
