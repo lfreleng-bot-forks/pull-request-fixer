@@ -49,14 +49,6 @@ def digit_limit() -> Iterator[None]:
 
 # Seeds that reproduce defects the harnesses found, until each is fixed.
 KNOWN_DEFECTS: dict[bytes, tuple[type[Exception], str]] = {
-    b"http://[x": (
-        ValueError,
-        "parse_target raises on an unparsable netloc",
-    ),
-    b"https://github.com\xef\xbc\x83/x": (
-        ValueError,
-        "parse_target raises on a netloc invalid under NFKC",
-    ),
     b"https://github.com/o/r/pull/" + b"1" * 4301: (
         ValueError,
         "extract_pr_info_from_url raises past int's digit limit",

@@ -100,8 +100,13 @@ def parse_target(target: str) -> tuple[str, str]:
     # GitHub web hosts. URLs without a scheme (e.g. ``github.com/org``) are
     # treated as network-path references for parsing.
     parse_input = target if "://" in target else f"//{target}"
-    parsed = urlparse(parse_input)
-    hostname = (parsed.hostname or "").lower()
+    try:
+        parsed = urlparse(parse_input)
+        hostname = (parsed.hostname or "").lower()
+    except ValueError:
+        # urlparse refuses netlocs such as an unclosed "[" or characters
+        # invalid under NFKC; such a target is no GitHub URL.
+        return ("org", target)
     if hostname in ("github.com", "www.github.com"):
         org = parsed.path.lstrip("/").split("/")[0]
         if org:

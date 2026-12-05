@@ -10,11 +10,6 @@ import pytest
 from pull_request_fixer.cli import extract_pr_info_from_url, parse_target
 
 
-@pytest.mark.xfail(
-    raises=ValueError,
-    strict=True,
-    reason="parse_target raises on a netloc urlparse refuses",
-)
 @pytest.mark.parametrize(
     "target",
     [
