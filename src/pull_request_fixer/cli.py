@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from dependamerge import get_default_workers
 from rich.console import Console
 from rich.logging import RichHandler
+from rich.text import Text
 import typer
 
 from ._version import __version__
@@ -31,6 +32,26 @@ from .pr_scanner import PRScanner  # noqa: TC003
 from .progress_tracker import ProgressTracker  # noqa: TC003
 
 console = Console()
+
+
+def _shown(text: str) -> Text:
+    """Return text from outside the tool for printing as it reads.
+
+    It is no markup, and each character ``str.isprintable`` refuses
+    appears as its Python escape: a lone surrogate, which an undecodable
+    byte in an argument decodes to, would stop a strict UTF-8 stream,
+    and a control character would act on the terminal.
+    """
+    return Text(
+        "".join(
+            char if char.isprintable() else ascii(char)[1:-1] for char in text
+        )
+    )
+
+
+def _print_invalid_url(pr_url: str) -> None:
+    """Report a PR URL that does not parse, as it reads."""
+    console.print("[red]Error:[/red] Invalid PR URL:", _shown(pr_url))
 
 
 def version_callback(ctx: typer.Context, value: bool) -> None:
@@ -134,10 +155,13 @@ def extract_pr_info_from_url(pr_url: str) -> tuple[str, str, int] | None:
         r"https?://github\.com/([^/]+)/([^/]+)/pulls?/(\d+)", pr_url
     )
     if match:
-        owner = match.group(1)
-        repo = match.group(2)
-        pr_number = int(match.group(3))
-        return (owner, repo, pr_number)
+        try:
+            pr_number = int(match.group(3))
+        except ValueError:
+            # More digits than int() converts (sys.get_int_max_str_digits),
+            # so no real pull request number.
+            return None
+        return (match.group(1), match.group(2), pr_number)
     return None
 
 
@@ -522,7 +546,7 @@ async def process_single_pr(
     update_method = opts.update_method
 
     if not quiet:
-        console.print(f"🔍 Processing PR: {pr_url}")
+        console.print("🔍 Processing PR:", _shown(pr_url))
         fixes = []
         if fix_title:
             fixes.append("title")
@@ -557,7 +581,7 @@ async def process_single_pr(
             if blocked_only:
                 pr_info = extract_pr_info_from_url(pr_url)
                 if not pr_info:
-                    console.print(f"[red]Error:[/red] Invalid PR URL: {pr_url}")
+                    _print_invalid_url(pr_url)
                     raise typer.Exit(1)
 
                 owner, repo_name, pr_number = pr_info
@@ -711,7 +735,7 @@ async def process_single_pr(
             # Extract PR info from URL
             pr_info = extract_pr_info_from_url(pr_url)
             if not pr_info:
-                console.print(f"[red]Error:[/red] Invalid PR URL: {pr_url}")
+                _print_invalid_url(pr_url)
                 console.print()
                 console.print(
                     "Expected format: https://github.com/owner/repo/pull/123"

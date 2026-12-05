@@ -108,7 +108,13 @@ class PRFileFixer:
         match = re.match(
             r"https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)", pr_url
         )
-        if not match:
+        try:
+            pr_number = int(match.group(3)) if match else None
+        except ValueError:
+            # More digits than int() converts (sys.get_int_max_str_digits),
+            # so no real pull request number.
+            pr_number = None
+        if match is None or pr_number is None:
             return GitHubFixResult(
                 pr_info=PRInfo(
                     number=0,
@@ -127,8 +133,7 @@ class PRFileFixer:
                 message=f"Invalid PR URL format: {pr_url}",
             )
 
-        owner, repo, pr_number_str = match.groups()
-        pr_number = int(pr_number_str)
+        owner, repo = match.group(1), match.group(2)
 
         self.logger.debug(f"Processing PR: {owner}/{repo}#{pr_number}")
 
