@@ -13,6 +13,7 @@ commit, and force-pushing the changes back.
 from __future__ import annotations
 
 from contextlib import suppress
+import heapq
 import logging
 from pathlib import Path
 import re
@@ -21,6 +22,8 @@ import tempfile
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .file_fixer import FileFixer
     from .github_client import GitHubClient
     from .models import FileModification, PRInfo
@@ -61,15 +64,71 @@ class PRFileFixer:
             r"ghp_[a-zA-Z0-9]{36}",  # GitHub personal access tokens
             r"ghs_[a-zA-Z0-9]{36}",  # GitHub server tokens
             r"github_pat_[a-zA-Z0-9_]{82}",  # GitHub fine-grained tokens
-            r"https://[^:]+:[^@]+@",  # URLs with credentials
-            r"x-access-token:[^@]+@",  # Git auth tokens
         ]
 
-        sanitized = message
-        for pattern in patterns:
-            sanitized = re.sub(pattern, "[REDACTED]", sanitized)
+        # Match every pattern at every start in the original message and
+        # redact the union of the matches. Replacing one match first, or
+        # skipping a match that starts inside another, as finditer does,
+        # could cut a credential short and leave part of it in the output.
+        # Each source yields its spans in start order, so merging them
+        # collapses overlaps without holding every span at once.
+        spans = heapq.merge(
+            *(
+                (
+                    match.span(1)
+                    for match in re.finditer(f"(?=({pattern}))", message)
+                )
+                for pattern in patterns
+            ),
+            # URLs with credentials (https://[^:]+:[^@]+@) and Git auth
+            # tokens (x-access-token:[^@]+@).
+            self._credential_spans(message, "https://"),
+            self._credential_spans(message, "x-access-token:"),
+        )
+        parts: list[str] = []
+        covered = 0
+        for start, end in spans:
+            if start >= covered:
+                parts += (message[covered:start], "[REDACTED]")
+                covered = end
+            else:
+                covered = max(covered, end)
+        parts.append(message[covered:])
+        return "".join(parts)
 
-        return sanitized
+    @staticmethod
+    def _credential_spans(
+        message: str, prefix: str
+    ) -> Iterator[tuple[int, int]]:
+        """Yield the spans of ``prefix``, a user, ":", a secret and "@".
+
+        Spans come in start order, as the prefixes are found.
+
+        A prefix ending in ":" holds its own colon; any other is followed
+        by a user of at least one character up to the first ":", as
+        ``[^:]+:`` requires. The secret is at least one character up to
+        the first "@", as ``[^@]+@`` requires.
+
+        Each delimiter is found by a cursor that only moves forward, as
+        the prefixes do, so prefixes sharing a delimiter do not each
+        rescan the text up to it.
+        """
+        colon = at = -1
+        for match in re.finditer(re.escape(prefix), message):
+            if prefix.endswith(":"):
+                colon = match.end() - 1
+            elif colon < match.end():
+                colon = message.find(":", match.end())
+                if colon == -1:
+                    break
+            if colon == match.end():
+                continue
+            if at <= colon:
+                at = message.find("@", colon + 1)
+                if at == -1:
+                    break
+            if at > colon + 1:
+                yield match.start(), at + 1
 
     # aislop-ignore-next-line complexity/function-too-long -- top-level fix flow
     async def fix_pr_by_url(  # noqa: PLR0911

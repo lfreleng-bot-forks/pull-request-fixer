@@ -46,44 +46,16 @@ def digit_limit() -> Iterator[None]:
     sys.set_int_max_str_digits(previous)
 
 
-# Seeds that reproduce defects the harnesses found, until each is fixed.
-KNOWN_DEFECTS: dict[bytes, tuple[type[Exception], str]] = {
-    fuzz_sanitize.SEEDS[16]: (
-        AssertionError,
-        "_sanitize_message leaves part of a fine-grained token",
-    ),
-    fuzz_sanitize.SEEDS[17]: (
-        AssertionError,
-        "_sanitize_message leaves a URL password after a token-like run",
-    ),
-    **{
-        fuzz_sanitize.SEEDS[index]: (
-            AssertionError,
-            "_sanitize_message leaves the tail of overlapping tokens",
-        )
-        for index in (0, 1, 2, 5, 9, 10, 18, 19, 20, 21, 22)
-    },
-}
+SEED_PARAMS = [
+    pytest.param(
+        harness, seed, id=f"{harness.__name__.rpartition('.')[2]}-{index}"
+    )
+    for harness in HARNESSES
+    for index, seed in enumerate(harness.SEEDS)
+]
 
 
-def _seed_params() -> list[object]:
-    params: list[object] = []
-    for harness in HARNESSES:
-        name = harness.__name__.rpartition(".")[2]
-        for index, seed in enumerate(harness.SEEDS):
-            marks = []
-            if seed in KNOWN_DEFECTS:
-                raises, reason = KNOWN_DEFECTS[seed]
-                marks.append(
-                    pytest.mark.xfail(raises=raises, strict=True, reason=reason)
-                )
-            params.append(
-                pytest.param(harness, seed, id=f"{name}-{index}", marks=marks)
-            )
-    return params
-
-
-@pytest.mark.parametrize(("harness", "seed"), _seed_params())
+@pytest.mark.parametrize(("harness", "seed"), SEED_PARAMS)
 def test_seed_holds(harness: ModuleType, seed: bytes) -> None:
     """Every seed satisfies its harness's contract."""
     harness.check(seed)
